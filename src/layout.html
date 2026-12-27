@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#193246">
+  <title>Skyvale • A voxel adventure</title>
+  <style>/*CSS*/</style>
+</head>
+<body>
+  <canvas id="world" aria-label="Skyvale. Click to look around. Use WASD to move and H for controls."></canvas>
+  <div id="shade"></div><div id="damage"></div>
+  <div id="hud">
+    <div id="vitals">
+      <button id="hero" data-open="pack" aria-label="Backpack" title="Backpack (E)"></button>
+      <div class="stats"><div id="hearts"></div>
+        <div class="energy"><div class="charge"><div id="power"></div></div><span class="bolt"></span></div>
+        <div id="status"></div>
+      </div>
+    </div>
+    <div id="compass"><div id="tape"></div><div id="marker" hidden></div></div><div id="north"></div>
+    <div id="utilities">
+      <div id="clock" class="plate"><img id="weather" alt=""><span id="day"></span><span id="clockTime"></span></div>
+      <button data-open="map" class="plate" aria-label="Map" title="Map (M)" id="mapButton"></button>
+      <button data-open="pause" class="plate" aria-label="Pause" title="Pause (Esc)"><span class="pause"></span></button>
+    </div>
+    <div id="cross"></div><div id="mining" hidden><div></div></div>
+    <div id="quick"><div id="item"></div><div id="belt"></div></div>
+    <div id="hints">
+      <div><span class="mouse"></span>Mine</div><div><span class="mouse right"></span>Place</div>
+      <button data-open="pack"><kbd>E</kbd>Backpack</button><button data-open="help"><kbd>H</kbd>Controls</button>
+    </div>
+    <div id="touch">
+      <div id="pad"><div id="stick"></div></div>
+      <div class="actions"><button data-hold="mine">Mine</button><button data-hold="place">Place</button>
+      <button data-hold="Space" aria-label="Jump">▲</button><button data-hold="KeyC" id="down" aria-label="Descend">▼</button></div>
+    </div>
+  </div>
+  <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"></section></div>
+  <div id="notice" role="status" hidden></div>
+  <div id="loading">Exploring Skyvale…</div>
+  <script>/*GAME*/</script>
+  <!--LICENSES-->
+</body>
+</html>
