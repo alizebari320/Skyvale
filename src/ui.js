@@ -1,10 +1,11 @@
 import { B, names, tool, colors, craft, recipes, library } from './items.js';
 import { R, CS, SN, YAW, project, clamp, inside } from './world.js';
 import { sprite, portrait, heart, tint } from './art.js';
+import { Menus, label, btn as button, esc } from './menus.js';
 
 const $=id=>document.getElementById(id);
-const img=id=>`<img src="${sprite(id).toDataURL()}" alt="">`;
-const button=(action,text,extra='')=>`<button class="choice ${extra}" data-action="${action}">${text}</button>`;
+const cache=new Map();
+const img=id=>{if(!cache.has(id))cache.set(id,`<img src="${sprite(id).toDataURL()}" alt="">`);return cache.get(id);};
 const pad=n=>String(n).padStart(2,'0');
 const compassNames=['N','NE','E','SE','S','SW','W','NW'];
 const controls=[['W A S D','Move'],['Mouse / arrows','Look'],['Space','Jump / swim up'],['Shift','Sprint'],['Left / X','Hold to mine'],['Right / Z','Place / use'],['Wheel / 1–9','Select slot'],['Middle','Pick block'],['Q','Eat sunberry'],['E','Backpack'],['M','Map'],['F','Hide HUD'],['Space × 2','Toggle flight'],['Space / C','Fly up / down'],['H','Controls'],['Esc / P','Pause']];
@@ -12,7 +13,8 @@ const tabs=active=>`<div class="tabs">${button('pack','Backpack',active==='pack'
 
 export class UI {
   constructor(g){
-    this.g=g;this.hud=$('hud');this.panel=$('panel');this.chosen=0;this.compass=[];
+    this.g=g;this.hud=$('hud');this.panel=$('panel');this.chosen=0;this.compass=[];this.history=[];
+    this.menus=new Menus(this);this.fpsTime=0;this.frames=0;
     $('hero').innerHTML=`<img alt="" src="${portrait().toDataURL()}">`;
     $('mapButton').innerHTML=img('map');
     $('hearts').innerHTML=`<img alt="" src="${heart().toDataURL()}">`.repeat(10);
@@ -23,14 +25,13 @@ export class UI {
     $('overlay').onclick=e=>{if(e.target===$('overlay'))this.close();};
     $('belt').onclick=e=>{const btn=e.target.closest('[data-slot]');if(btn)g.select(+btn.dataset.slot);};
     this.panel.onclick=e=>this.action(e.target.closest('button'));
-    this.panel.oninput=e=>{
-      const k=e.target.dataset.option;
-      if(!k)return;
-      g.settings[k]=Number(e.target.value);$('val-'+k).value=this.value(k);
-      if(k==='quality')g.view.resize();
+    this.panel.oninput=e=>this.menus.input(e.target);
+    this.panel.onchange=e=>{if(e.target.dataset.option)this.menus.remember();};
+    this.panel.onpointerover=e=>{
+      const id=+e.target.closest('[data-choose]')?.dataset.choose;
+      if(id&&!this.chosen&&this.g.screen==='pack')this.panel.querySelector('.readout .label').textContent=names[id];
     };
   }
-  value(k){const n=this.g.settings[k];return k==='fov'?n+'°':Math.round(n*100)+'%';}
   toast(text){
     clearTimeout(this.toastTimer);$('notice').textContent=text;$('notice').hidden=false;
     this.toastTimer=setTimeout(()=>$('notice').hidden=true,1550);
@@ -46,12 +47,24 @@ export class UI {
   slots(){return this.g.belt.map((id,i)=>this.slot(id,i)).join('');}
   refresh(){
     const {item}=this.g;$('item').textContent=names[item]&&item?names[item]:'Empty hand';$('belt').innerHTML=this.slots();
+    const hints=$('hints').querySelectorAll('kbd');
+    hints[0].textContent=label(this.g.settings.bindings?.KeyE||'KeyE');hints[1].textContent=label(this.g.settings.bindings?.KeyH||'KeyH');
   }
   tick(){
     const g=this.g,p=g.p,minute=Math.floor(g.minutes),t=minute%1440;
+    const now=performance.now();this.frames++;
+    if(now-this.fpsTime>600){
+      if(g.settings.fps)$('fps').textContent=Math.round(1000*this.frames/(now-this.fpsTime))+' FPS';
+      this.fpsTime=now;this.frames=0;
+    }
+    $('fps').hidden=!g.settings.fps;
+    $('capture').hidden=!!document.pointerLockElement||g.touch||matchMedia('(pointer:coarse)').matches;
+    if(!$('capture').hidden&&this.restoring!==!!g.input?.pending){
+      this.restoring=!!g.input?.pending;$('capture').textContent=this.restoring?'Restoring mouse…':'Click to capture mouse';
+    }
     if(this.minute!==minute){
       $('clockTime').textContent=pad(Math.floor(t/60))+':'+pad(t%60);$('day').textContent='Day '+(1+Math.floor(minute/1440));
-      $('weather').src=sprite(g.night?'moon':'sun').toDataURL();this.minute=minute;
+      if(this.night!==g.night){$('weather').src=sprite(g.night?'moon':'sun').toDataURL();this.night=g.night;}this.minute=minute;
     }
     if(this.health!==p.health){
       [...$('hearts').children].forEach((el,i)=>el.classList.toggle('spent',i>=p.health));this.health=p.health;
@@ -78,25 +91,47 @@ export class UI {
       $('marker').style.left=`calc(${50+clamp(Math.atan2(Math.sin(angle),Math.cos(angle))*24.38,-38,38)}% - 6px)`;
     }
   }
-  open(screen){
+  redraw(){
+    const g=this.g;if(!g.view)return;
+    if(!g.hooks.library.session&&g.hooks.drawTitle)g.hooks.drawTitle();else g.view.draw(g,0);
+  }
+  fullscreen(){
+    if(window.skyvaleDesktop){window.skyvaleDesktop.toggleFullscreen();return;}
+    if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.().catch(()=>this.toast('Fullscreen unavailable'));
+  }
+  open(screen,back=false){
     const g=this.g;
     if(g.screen==='fallen'&&screen!=='fallen')return;
     if(!g.screen)this.chosen=0;
-    this.returnToPause=(g.screen==='pause'&&['help','settings','reset'].includes(screen));
-    g.screen=screen;g.clearInput();g.sfx('select');g.save();
+    if(!g.screen||screen==='main'||screen==='fallen')this.history=[];
+    else if(!back&&g.screen!==screen&&![g.screen,screen].every(s=>['pack','craft'].includes(s)))this.history.push(g.screen);
+    this.menus.capture=null;
+    g.screen=screen;g.clearInput();g.sfx('select');
+    if(g.hooks.library.session)g.save();
     if(document.pointerLockElement)document.exitPointerLock();
     $('overlay').hidden=false;$('notice').hidden=true;this.hud.hidden=true;this.panel.scrollTop=0;
-    this.render();
+    $('overlay').classList.toggle('titleView',screen==='main');this.panel.dataset.page=screen;
+    this.render();this.panel.focus({preventScroll:true});
+    if(screen==='new'){$('worldName').focus();$('worldName').select();}
+    if(screen==='main')this.redraw();
   }
   close(){
-    const g=this.g;if(g.screen==='fallen')return;
-    if(this.returnToPause){this.open('pause');return;}
-    this.hud.hidden=g.hideHUD;$('overlay').hidden=true;g.screen='';g.clearInput();g.save();
-    g.lock();this.refresh();
+    const g=this.g;if(g.screen==='fallen'||g.screen==='main')return;
+    if(['keys','settings'].includes(g.screen))this.menus.remember();
+    if(this.history.length){this.open(this.history.pop(),true);return;}
+    if(!this.menus.lib.session){this.open('main');return;}
+    this.enter(true);
+  }
+  enter(capture){
+    const g=this.g;this.history=[];this.menus.lib.session=this.menus.lib.data.active;
+    this.hud.hidden=g.hideHUD;$('overlay').hidden=true;g.screen='';g.clearInput();this.menus.remember();
+    this.fpsTime=performance.now();this.frames=0;
+    if(capture)g.lock();this.refresh();this.tick();this.redraw();
   }
   action(btn){
     if(!btn||btn.disabled)return;
     const g=this.g,{action,choose,slot,make}=btn.dataset;
+    if(this.menus.run(action,btn))return;
     if(choose){this.chosen=+choose;this.render();return;}
     if(slot){this.assign(+slot);return;}
     if(make){
@@ -109,14 +144,12 @@ export class UI {
     }
     switch(action){
       case 'close':this.close();break;
-      case 'home':g.home();g.screen='';this.close();this.toast('Back in Sunmeadow');break;
+      case 'home':g.home();this.enter(true);this.toast('Back in Sunmeadow');break;
       case 'mode':g.toggleCreative();this.render();break;
-      case 'step':g.settings.step=!g.settings.step;this.render();break;
-      case 'confirm-reset':g.reset();break;
       case 'unpin':g.pin=null;this.render();break;
-      case 'full':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.().catch(()=>this.toast('Fullscreen unavailable'));break;
-      case 'day':g.minutes=Math.floor(g.minutes/1440)*1440+510;this.render();break;
-      case 'night':g.minutes=Math.floor(g.minutes/1440)*1440+1260;this.render();break;
+      case 'full':this.fullscreen();break;
+      case 'day':g.minutes=Math.floor(g.minutes/1440)*1440+510;g.save();this.render();break;
+      case 'night':g.minutes=Math.floor(g.minutes/1440)*1440+1260;g.save();this.render();break;
       default:if(action)this.open(action);
     }
   }
@@ -126,7 +159,9 @@ export class UI {
   }
   render(){
     const g=this.g,s=g.screen;
-    const title={pause:'Skyvale',help:'Controls',settings:'Settings',pack:'Inventory',craft:'Inventory',map:'Valley map',fallen:'You fell',reset:'Reset world?'}[s];
+    const custom=this.menus.markup(s);
+    if(custom){this.panel.innerHTML=custom;if(s==='new')this.menus.renderMode();return;}
+    const title={pause:'Skyvale',help:'Controls',pack:'Inventory',craft:'Inventory',map:'Valley map',fallen:'You fell'}[s];
     const header=`<div class="header"><h1 id="title">${title}</h1>${s==='fallen'?'':`<button class="close" aria-label="Close" data-action="close">×</button>`}</div>`;
     let html='';
     const goal=g.bag[B.WINGS]?'Sky wings unlocked. Double jump to fly.':`Find the three purple shrines, mine their sky cores and craft Sky wings. ${g.bag[B.CORE]||0} / 3 cores found.`;
@@ -137,17 +172,15 @@ export class UI {
         ${button('mode',`Mode: ${g.creative?'Creative':'Adventure'}  ›`,'secondary')}
         <p class="desc">${g.creative?'Unlimited blocks and flight. Double jump to fly, then use Space and C. Return to Adventure to use gathered supplies.':goal}</p>
         ${g.creative?`<div class="row">${button('day','Morning')}${button('night','Night')}</div>`:''}
-        <div class="rule"></div>${button('home','Return to spawn')}
-        <small class="desc">${g.save()?'Saved in this browser':'Local saving unavailable'} · Day ${Math.floor(g.minutes/1440)+1} · ${g.creative?'Creative':'Adventure'}</small></div>`;
+        <div class="row">${button('home','Return to spawn')}${button('export','Export world')}</div>
+        ${button('leave','Save and Quit to Menu')}
+        <small class="desc">${esc(this.menus.lib.current?.name||'Valley')} · Day ${Math.floor(g.minutes/1440)+1} · ${esc(this.menus.lib.error||this.menus.lib.warning||'Saved locally')}</small></div>`;
     }else if(s==='help'){
-      html=`<div class="controls">${controls.map(([key,cmd])=>`<div><b>${key}</b><span>${cmd}</span></div>`).join('')}</div>
+      const keyFor=code=>label(g.settings.bindings[code]||code);
+      const mapping=[['KeyW','KeyA','KeyS','KeyD'].map(keyFor).join(' '),null,keyFor('Space'),keyFor('ShiftLeft'),'Left / '+keyFor('KeyX'),'Right / '+keyFor('KeyZ'),null,null,...['KeyQ','KeyE','KeyM','KeyF'].map(keyFor),keyFor('Space')+' × 2',keyFor('Space')+' / '+keyFor('KeyC'),keyFor('KeyH'),'Esc / '+keyFor('KeyP')];
+      html=`<div class="controls">${controls.map(([key,cmd],i)=>`<div><b>${mapping[i]||key}</b><span>${cmd}</span></div>`).join('')}</div>
         <h2>Find your wings</h2><p class="desc">${goal} Mark a destination on the map. Switch to Creative in the pause menu for immediate flight.</p>
-        <p class="desc pad">Drag to look if the mouse stays free. On touchscreens use the left stick, drag to look and tap your portrait for gear. Hold Mine to break blocks or fight night wisps.</p>${button('close','Back','primary')}`;
-    }else if(s==='settings'){
-      html=[['volume','Effects',0,1,.05],['sensitivity','Look speed',.25,2.5,.05],['quality','Resolution',.5,1.25,.25],['fov','Field of view',50,92,1]].map(([k,name,min,max,step])=>`<label class="slider">${name}<input type="range" data-option="${k}" min="${min}" max="${max}" step="${step}" value="${g.settings[k]}"><output id="val-${k}">${this.value(k)}</output></label>`).join('')+
-        `<div class="menu pad">${button('step','Auto-step: '+(g.settings.step?'On':'Off'))}${document.fullscreenEnabled?button('full','Toggle fullscreen'):''}${button('reset','Reset world','danger')}${button('close','Done','primary')}</div>`;
-    }else if(s==='reset'){
-      html=`<p class="desc pad">This erases your builds, items and progress in this browser.</p><div class="row">${button('settings','Cancel')}${button('confirm-reset','Erase and restart','danger')}</div>`;
+        <p class="desc pad">Click once to capture the mouse, then move to look. On touchscreens use the left stick, drag to look and tap your portrait for gear. Hold Mine to break blocks or fight night wisps.</p><div class="row">${button('keys','Key bindings')}${button('close','Back','primary')}</div>`;
     }else if(s==='fallen'){
       html=`<p class="desc pad">Your items and builds are safe. Return to Sunmeadow with full health.</p>${button('home','Respawn','primary')}`;
     }else if(s==='pack'){

@@ -24,7 +24,7 @@ with sync_playwright() as runner:
     def action(name):
         page.locator(f'[data-action="{name}"]').first.click()
     def save():
-        return page.evaluate("JSON.parse(localStorage.getItem('skyvale:world:1'))")
+        return page.evaluate("()=>{const d=JSON.parse(localStorage.getItem('skyvale:library:2'));return {...d.worlds.find(w=>w.id===d.active).state,settings:d.settings}}")
     def step(n=2):
         return page.evaluate('''n=>new Promise(resolve=>{let i=0,start=performance.now();
           function tick(){if(++i<=n)requestAnimationFrame(tick);else resolve(Math.round((performance.now()-start)/n));}
@@ -39,11 +39,21 @@ with sync_playwright() as runner:
     def panel(name):
         assert page.locator('#title').inner_text() == name
     print('Renderer:',page.evaluate('''()=>{const gl=document.getElementById('world').getContext('webgl2');return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)}'''))
+    action('play');page.wait_for_selector('body.locked',state='attached')
     print('Frame interval in test browser (ms):',step(5),flush=True)
     assert page.locator('#belt button').count()==9
     assert page.locator('#item').inner_text()=='Prism pickaxe'
-    page.mouse.click(540,337)
-    step()
+    aim_down(700);key('p');panel('Skyvale');action('leave')
+    page.reload(wait_until='networkidle');page.wait_for_selector('body.ready')
+    # Force an initially free pointer, as can happen after a window change. The
+    # capture press must never become an action, even if it stays down.
+    page.evaluate('''()=>{window.realLock=HTMLCanvasElement.prototype.requestPointerLock;
+      HTMLCanvasElement.prototype.requestPointerLock=()=>Promise.reject(new Error('test capture denied'))}''')
+    action('play');step();page.evaluate('HTMLCanvasElement.prototype.requestPointerLock=window.realLock;true')
+    page.mouse.move(540,337);page.mouse.down();step(22);page.mouse.up();key('p')
+    assert not save()['edits'],save()['edits']
+    print('First capture held: no unintended edits')
+    action('home');step()
     print('Pointer lock:',page.evaluate('!!document.pointerLockElement'),flush=True)
     key('e');panel('Inventory')
     action('craft')
@@ -77,13 +87,13 @@ with sync_playwright() as runner:
     assert abs(save()['p']['yaw']-.395)<.01 and abs(save()['p']['pitch']+.759)<.01
     assert any(b==9 for _,b in save()['edits'])
     action('mode');assert save()['creative']
-    action('night');action('close');step()
+    action('night');action('close');step();flight_y=save()['p']['y']
     page.evaluate('''()=>{for(let i=0;i<2;i++){for(const type of ['keydown','keyup'])document.dispatchEvent(new KeyboardEvent(type,{code:'Space'}));}}''')
     page.keyboard.down('Space');step(4);page.keyboard.up('Space');key('p');panel('Skyvale')
-    assert save()['p']['flying'] and save()['p']['y']>old['p']['y']
+    assert save()['p']['flying'] and save()['p']['y']>flight_y
     assert save()['minutes']>1250
     before=save();page.reload(wait_until='networkidle');page.wait_for_selector('body.ready')
-    key('p');panel('Skyvale');after=save()
+    action('play');key('p');panel('Skyvale');after=save()
     for name in ['edits','bag','belt','creative','pin','settings']:
         assert after[name]==before[name],name
     print('Mining, walking, placement, night, flight and reload: pass',flush=True)

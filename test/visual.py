@@ -17,11 +17,13 @@ with sync_playwright() as p:
     page.wait_for_function("document.body.classList.contains('ready')", timeout=30000)
     page.evaluate('document.fonts.ready')
     print('Load (ms):', page.evaluate('Math.round(performance.now())'))
+    page.screenshot(path=captures/f'skyvale-{width}-title.png')
+    page.locator('[data-action="play"]').click()
     dest = captures/f'skyvale-{width}.png'
     page.screenshot(path=dest)
     print('Screenshot:', dest)
     if 'menu' in sys.argv:
-        for key, name in [('e', 'pack'), ('m', 'map'), ('p', 'resume'), ('p', 'pause')]:
+        for key, name in [('e', 'pack'), ('e', 'resume'), ('m', 'map'), ('m', 'resume'), ('p', 'pause')]:
             page.keyboard.press(key)
             page.screenshot(path=captures/f'skyvale-{width}-{name}.png')
     browser.close()

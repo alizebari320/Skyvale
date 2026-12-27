@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#193246">
-  <title>Skyvale • A voxel adventure</title>
+  <title>Skyvale</title>
+  <link rel="icon" href="data:image/png;base64,ICONDATA">
   <style>/*CSS*/</style>
 </head>
 <body>
@@ -25,6 +26,7 @@
       <button data-open="pause" class="plate" aria-label="Pause" title="Pause (Esc)"><span class="pause"></span></button>
     </div>
     <div id="cross"></div><div id="mining" hidden><div></div></div>
+    <div id="fps" hidden></div><div id="capture" hidden>Click to capture mouse</div>
     <div id="quick"><div id="item"></div><div id="belt"></div></div>
     <div id="hints">
       <div><span class="mouse"></span>Mine</div><div><span class="mouse right"></span>Place</div>
@@ -36,9 +38,11 @@
       <button data-hold="Space" aria-label="Jump">▲</button><button data-hold="KeyC" id="down" aria-label="Descend">▼</button></div>
     </div>
   </div>
-  <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title"></section></div>
+  <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="title" tabindex="-1"></section></div>
+  <input hidden id="worldFile" type="file" accept=".json,application/json">
   <div id="notice" role="status" hidden></div>
-  <div id="loading">Exploring Skyvale…</div>
+  <div id="loading" role="status"><div><img width="76" height="76" alt="" src="data:image/png;base64,ICONDATA"><h1>Skyvale</h1>
+    <progress max="100" value="0" id="progress" aria-label="Loading"></progress><p id="loadMessage">Preparing the valley…</p></div></div>
   <script>/*GAME*/</script>
   <!--LICENSES-->
 </body>

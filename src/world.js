@@ -1,4 +1,4 @@
-import { B, solid, water } from './items.js';
+import { B, solid, water, plant, placeable } from './items.js';
 
 export const R=96, SIZE=R*2, AREA=SIZE*SIZE, HEIGHT=80, SEA=12, YAW=.395;
 export const CHUNK=16, CS=Math.cos(YAW), SN=Math.sin(YAW);
@@ -21,16 +21,38 @@ export function trail(v){return -1.35-.39*v+Math.sin(v*.29-1)*1.6;}
 const mill=project(-13,30);
 const cottage=project(-29,21);
 const islands=[[13,54,32,6.9],[-6,69,36,3.7],[31,65,40,3.2],[-39,-36,38,7.5],[22,-44,31,5]];
+const neighbours=[[0,1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]];
+const editable=b=>b===B.AIR||water(b)||placeable(b);
+const targetable=b=>!water(b)&&b!==B.GRASS;
+
+// Ray/axis-aligned box intersection shared by small decorations and wisps.
+export function rayBox(origin,dir,min,max){
+  let near=0,far=Infinity;
+  for(let i=0;i<3;i++){
+    if(!dir[i]){if(origin[i]<min[i]||origin[i]>max[i])return Infinity;continue;}
+    const a=(min[i]-origin[i])/dir[i],b=(max[i]-origin[i])/dir[i];
+    near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));
+    if(near>far)return Infinity;
+  }
+  return near;
+}
 
 export class World {
   constructor(edits=[]) {
     this.data=new Uint8Array(AREA*HEIGHT);
     this.heights=new Uint8Array(AREA); // Natural surface, ignoring trees and buildings
     this.top=new Uint8Array(AREA);
-    this.edits=new Map(edits);
+    this.edits=new Map();
     this.lights=new Set(); this.shrines=[]; this.props=[]; this.dirty=new Set();
     this.makeTerrain(); this.buildings(); this.grow(); this.skyRocks(); this.makeShrines();
-    for (const [i,b] of this.edits) this.data[i]=b;
+    // Replay only valid cells. Old saves use packed numeric offsets; never
+    // wrap out-of-range ids through Uint8Array or overwrite the bottom layer.
+    if(Array.isArray(edits)||edits instanceof Map)for(const pair of edits){
+      if(!Array.isArray(pair))continue;
+      const [i,b]=pair;
+      if(!Number.isInteger(i)||i<AREA||i>=this.data.length||!editable(b))continue;
+      this.data[i]=b;this.edits.set(i,b);
+    }
     for(let i=0;i<this.data.length;i++){
       const b=this.data[i];
       if (b) this.top[i%AREA]=Math.floor(i/AREA);
@@ -47,7 +69,9 @@ export class World {
     return 0;
   }
   edit(x,y,z,b){
-    if(!inside(x,y,z)||!y||this.get(x,y,z)===B.ROOT)return false;
+    if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(z)||!inside(x,y,z)||!y||!editable(b))return false;
+    const old=this.get(x,y,z);
+    if(old===B.ROOT||old===b)return false;
     const i=key(x,y,z); this.data[i]=b; this.edits.set(i,b);
     if(b===B.TORCH || b===B.LAMP || b===B.CORE) this.lights.add(i); else this.lights.delete(i);
     const p=i%AREA; this.top[p]=Math.max(y,this.top[p]);
@@ -55,6 +79,35 @@ export class World {
     for(let a=x-1;a<=x+1;a++)for(let c=z-1;c<=z+1;c++)if(inside(a,0,c))
       this.dirty.add(`${Math.floor(a/CHUNK)},${Math.floor(c/CHUNK)}`);
     return true;
+  }
+  supported(x,y,z,id){
+    if(solid(this.get(x,y-1,z)))return true;
+    if(id!==B.TORCH)return false;
+    // The mine also has torches attached to walls.
+    return neighbours.some(([dx,dy,dz])=>!dy&&solid(this.get(x+dx,y,z+dz)));
+  }
+  canPlace(x,y,z,id){
+    if(!inside(x,y,z)||!y||!placeable(id))return false;
+    const old=this.get(x,y,z);
+    if(old===id||(old&&old!==B.GRASS&&!water(old)))return false;
+    if(plant(id)||id===B.TORCH)return !water(old)&&this.supported(x,y,z,id);
+    return solid(this.get(x,y-1,z))||neighbours.some(([dx,dy,dz])=>solid(this.get(x+dx,y+dy,z+dz)));
+  }
+  // A mined cell and its detached decorations form a single action. Use edit
+  // for each change so lights, column heights, saves and chunk seams agree.
+  remove(x,y,z){
+    const b=this.get(x,y,z);
+    if(!b||water(b)||b===B.ROOT)return [];
+    const flood=neighbours.some(([dx,dy,dz])=>water(this.get(x+dx,y+dy,z+dz)));
+    if(!this.edit(x,y,z,flood?B.WATER:B.AIR))return [];
+    const drops=[b];
+    if(solid(b))for(const [dx,dy,dz] of neighbours){
+      const a=x+dx,h=y+dy,c=z+dz,id=this.get(a,h,c);
+      if((id===B.TORCH||(dy&&plant(id)))&&!this.supported(a,h,c,id)){
+        if(this.edit(a,h,c,B.AIR)&&id!==B.GRASS)drops.push(id);
+      }
+    }
+    return drops;
   }
   makeTerrain(){
     for(let z=-R;z<R;z++)for(let x=-R;x<R;x++){
@@ -248,19 +301,42 @@ export class World {
       this.shrines.push({x:cx,z:cz,y:y+2,name});
     }
   }
-  // Grid traversal returns both the struck cell and the adjacent placement cell.
-  ray(origin,dir,reach=7){
-    const pos=origin.map(Math.floor), step=dir.map(Math.sign), delta=dir.map(n=>n?Math.abs(1/n):Infinity);
-    const next=origin.map((n,i)=>dir[i]?(pos[i]+(step[i]>0?1:0)-n)/dir[i]:Infinity);
+  // Distances are always measured in blocks, including for line-of-sight tests
+  // that pass the full vector to another entity instead of a unit direction.
+  ray(origin,dir,reach=7,accept=targetable){
+    const length=Math.hypot(...dir);
+    if(!length||!Number.isFinite(length)||!Number.isFinite(reach)||reach<0||!origin.every(Number.isFinite))return null;
+    const step=dir.map(Math.sign),delta=dir.map(n=>n?length/Math.abs(n):Infinity);
+    const pos=origin.map((n,i)=>step[i]<0?Math.ceil(n)-1:Math.floor(n));
+    const next=origin.map((n,i)=>step[i]?Math.abs(pos[i]+(step[i]>0?1:0)-n)*delta[i]:Infinity);
     let distance=0, side=-1;
     while(distance<=reach){
       const [x,y,z]=pos, b=this.get(x,y,z);
-      if(b&&!water(b)){
-        const place=[...pos]; if(side>=0)place[side]-=step[side];
-        if(b!==B.GRASS)return {x,y,z,b,place,distance};
+      if(b&&accept(b)){
+        let hit=distance;
+        if(plant(b)||b===B.TORCH){
+          // Match the renderer's seeded sizes and offsets instead of treating
+          // the empty space around a flower or above short grass as a wall.
+          const torch=b===B.TORCH,s=torch?1:(b===B.GRASS?.53:.76)+hash(x,z,50)*.37;
+          const cx=x+.5+(torch?0:hash(x,z,11)*.36-.18),cz=z+.5+(torch?0:hash(x,z,12)*.36-.18);
+          const r=torch?.19:s*.4;
+          hit=Math.max(distance,length*rayBox(origin,dir,[cx-r,y,cz-r],[cx+r,y+s,cz+r]));
+        }
+        if(hit<=reach&&hit<=Math.min(...next)){
+          const place=[...pos];
+          if(side>=0)place[side]-=step[side];
+          return {x,y,z,b,place,distance:hit};
+        }
       }
-      side=next[0]<=next[1]&&next[0]<=next[2]?0:next[1]<=next[2]?1:2;
-      distance=next[side]; pos[side]+=step[side]; next[side]+=delta[side];
+      if((x< -R&&step[0]<=0)||(x>=R&&step[0]>=0)||(z< -R&&step[2]<=0)||(z>=R&&step[2]>=0)||
+         (y<0&&step[1]<=0)||(y>=HEIGHT&&step[1]>=0))break;
+      // A corner crossing enters one diagonal voxel, not three successive
+      // zero-width cells. Pick a deterministic face for the placement preview.
+      distance=Math.min(...next);side=-1;
+      for(let i=0;i<3;i++)if(next[i]===distance){
+        pos[i]+=step[i];next[i]+=delta[i];
+        if(side<0||delta[i]<delta[side])side=i;
+      }
     }
     return null;
   }

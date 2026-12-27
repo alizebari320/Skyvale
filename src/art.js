@@ -116,6 +116,20 @@ function texture(id){
 }
 export const tiles=Array.from({length:41},(_,i)=>texture(i));
 
+// Red stores the stage at which each pixel fractures. The same texture can
+// reveal a continuous mining animation on any face without canvas redraws.
+export function fractures(){
+  const c=canvas(32),{line,fill}=pen(c);fill(0,0,32,32,'#ffffff');
+  const paths=[[[16,16],[19,11],[18,8],[25,4],[26,0]],[[16,16],[10,14],[8,9],[3,7],[0,3]],
+    [[16,16],[15,22],[11,24],[12,28],[8,31]],[[16,16],[19,19],[24,18],[27,23],[31,24]],
+    [[10,14],[7,17],[4,16],[0,20]],[[19,11],[23,13],[27,10],[31,10]],[[15,22],[18,25],[17,29],[20,31]]];
+  for(const [i,path] of paths.entries())for(let j=path.length-1;j>0;j--){
+    const stage=Math.round((j+(i>=4?1:0))*.2*255-26);
+    line(...path[j-1],...path[j],1,`rgb(${stage},0,0)`);
+  }
+  return c;
+}
+
 // An outlined sprite doubles as a blueprint for the extruded first-person tools.
 function outline(source,color='#202034'){
   const c=canvas(source.width,source.height),{ctx,fill}=pen(c);

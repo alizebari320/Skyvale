@@ -16,7 +16,7 @@ with sync_playwright() as p:
     def tap(selector):
         page.locator(selector).first.tap(timeout=5000)
     def read():
-        return page.evaluate("JSON.parse(localStorage.getItem('skyvale:world:1'))")
+        return page.evaluate("JSON.parse(localStorage.getItem('skyvale:library:2')).worlds[0].state")
     def bounds():
         return page.evaluate('''()=>{const r=s=>document.querySelector(s).getBoundingClientRect();
             const problems=[];for(const id of ['#belt','#vitals','#utilities','#pad','.actions']){
@@ -25,6 +25,7 @@ with sync_playwright() as p:
             for (const id of ['#pad','.actions']){
               const a=r('#belt'),b=r(id);if(a.top<b.bottom && a.left<b.right && a.right>b.left)problems.push(id+' overlaps belt');
             }return problems;}''')
+    tap('[data-action="play"]')
     tap('[data-slot="5"]')
     assert page.locator('#item').inner_text()=='Oak boards'
     touch('touchStart',181,402);touch('touchMove',242,487);touch('touchEnd')

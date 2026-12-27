@@ -18,11 +18,13 @@ export const colors = ['000000','84bd43','986041','9396a5','edd293','845032','70
   'a983ff','ffb63b','ed96fa'];
 export const plant = id => id>=B.GRASS && id<=B.BUTTERCUP;
 export const water = id => id===B.WATER || id===B.FALL;
-export const solid = id => !!id && !water(id) && !plant(id) && id!==B.TORCH;
+export const solid = id => id>0 && id<=B.MOSS && !water(id) && !plant(id);
 export const leafy = id => id===B.PINE || id===B.LEAF || id===B.GOLD;
 export const wood = id => [B.LOG,B.BIRCH,B.PLANK,B.ROOF].includes(id) || leafy(id);
 export const tool = id => [B.PICK,B.AXE,B.BLADE,B.DRILL,B.WINGS].includes(id);
-export const placeable = id => id>0 && !water(id) && !tool(id) && ![B.ROOT,B.CORE,B.BERRY].includes(id);
+export const placeable = id => Number.isInteger(id) && (id===B.TORCH ||
+  (id>0 && id<=B.MOSS && !water(id) && id!==B.ROOT && id!==B.CORE));
+export const collectible = id => placeable(id) || tool(id) || id===B.CORE || id===B.BERRY;
 export const recipes = [
   {out:B.PLANK,n:4,cost:[[B.LOG,1]],desc:'Light timber for walls and bridges.'},
   {out:B.BRICK,n:4,cost:[[B.ROCK,3]],desc:'A sturdy stone building block.'},
@@ -38,14 +40,33 @@ export const recipes = [
 export const initialBelt = [B.PICK,B.AXE,B.TURF,B.ROCK,B.LOG,B.PLANK,B.GLASS,B.TORCH,B.BERRY];
 export const initialBag = {1:32,3:24,5:16,9:24,10:8,13:12,30:1,31:1,32:5,35:8};
 export const library = Object.values(B).filter(id=>placeable(id)||tool(id)||id===B.BERRY);
+
+export function inventory(saved){
+  const bag={...initialBag},seen=new Set();
+  for(const [key,n] of Object.entries(saved.bag||{})){
+    const id=Number(key);
+    if(collectible(id)&&Number.isSafeInteger(n)&&n>=0)bag[id]=tool(id)?Math.min(n,1):n;
+  }
+  const belt=initialBelt.map((fallback,i)=>{
+    const id=saved.belt?.[i]??fallback;
+    if(!collectible(id)||seen.has(id))return B.AIR;
+    seen.add(id);return id;
+  });
+  const slot=Number.isInteger(saved.slot)&&saved.slot>=0&&saved.slot<belt.length?saved.slot:0;
+  return {bag,belt,slot};
+}
+
 export function craft(bag, recipe) {
-  if ((tool(recipe.out) && bag[recipe.out]) || !recipe.cost.every(([id,n])=>bag[id]>=n)) return false;
+  if(!recipes.includes(recipe))return false;
+  const owned=bag[recipe.out]??0;
+  if(!Number.isSafeInteger(owned+recipe.n)||owned<0||(tool(recipe.out)&&owned))return false;
+  if(!recipe.cost.every(([id,n])=>Number.isSafeInteger(bag[id])&&bag[id]>=n))return false;
   for (const [id,n] of recipe.cost) bag[id]-=n;
-  bag[recipe.out]=(bag[recipe.out]||0)+recipe.n;
+  bag[recipe.out]=owned+recipe.n;
   return true;
 }
 export function mineTime(id, item) {
-  if (id===B.ROOT || water(id) || !id) return Infinity;
+  if (!placeable(id) && id!==B.CORE) return Infinity;
   if (plant(id)||id===B.TORCH) return .09;
   if (item===B.DRILL) return .095;
   if (leafy(id)) return .15;
