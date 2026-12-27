@@ -1,12 +1,12 @@
 """Run against the bundled, offline game: python test/visual.py [width height]."""
 from pathlib import Path
 import sys
+import tempfile
 from playwright.sync_api import sync_playwright
 
 width, height = (map(int, sys.argv[1:3]) if len(sys.argv) > 2 else (1440, 900))
 root = Path(__file__).resolve().parent.parent
-captures = Path('/tmp/opencode')
-captures.mkdir(exist_ok=True)
+captures = Path(tempfile.mkdtemp(prefix='skyvale-captures-'))
 
 with sync_playwright() as p:
     browser = p.chromium.launch(args=['--enable-unsafe-swiftshader'])
