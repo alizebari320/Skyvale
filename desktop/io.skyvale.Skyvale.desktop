@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Skyvale
+GenericName=Voxel Sandbox Adventure
+Comment=Explore a block-built valley, craft tools and fly to floating islands
+Exec=skyvale
+Icon=io.skyvale.Skyvale
+Terminal=false
+Categories=Game;AdventureGame;
+Keywords=voxel;sandbox;adventure;crafting;building;
+StartupWMClass=io.skyvale.Skyvale
+StartupNotify=true
