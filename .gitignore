@@ -22,6 +22,8 @@ __pycache__/
 *.tmp
 *.bak
 *.save
+saves.json
+*.skyvale.json
 .vscode/
 .idea/
 /.local/
