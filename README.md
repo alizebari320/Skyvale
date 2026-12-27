@@ -6,7 +6,7 @@ An original 3D voxel sandbox adventure for Linux. Explore a block-built valley, 
 
 ## Download
 
-Download [Skyvale v1.0.0 — Linux Edition](https://github.com/alizebari320/Skyvale/releases/tag/v1.0.0) while signed in to an account with access to this private repository. Choose one package and download the checksum file alongside it.
+Anyone can download, install and play [Skyvale v1.0.0 — Linux Edition](https://github.com/alizebari320/Skyvale/releases/tag/v1.0.0) for free. No GitHub account is required. Choose one package below and download the checksum file alongside it.
 
 | Build | File | Notes |
 | --- | --- | --- |
